@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-blackbox report</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --red: #d33; --green: #2a8a4a; }
+  body { max-width: 860px; margin: 0 auto; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0; }
+  label { display: block; margin: 12px 0 20px; }
+  .step { border-left: 3px solid var(--line); padding: 8px 0 8px 14px; }
+  .step.flagged { border-color: var(--red); }
+  .meta { opacity: .65; font-size: 13px; }
+  code, pre { font: 13px/1.5 ui-monospace, monospace; }
+  .summary { white-space: pre-wrap; word-break: break-all; }
+  .flag { color: var(--red); font-weight: 600; }
+  pre { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  .add { color: var(--green); }
+  .del { color: var(--red); }
+  body.only-flags .step:not(.flagged) { display: none; }
+</style>
+</head>
+<body>
+<h1>agent-blackbox</h1>
+<div id="count" class="meta"></div>
+<label><input type="checkbox" id="only"> Show flagged steps only</label>
+<main id="timeline"></main>
+
+<script type="application/json" id="data">__DATA__</script>
+<script>
+  const steps = JSON.parse(document.getElementById('data').textContent);
+  const timeline = document.getElementById('timeline');
+
+  // textContent everywhere, logged text is never treated as HTML
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  for (const step of steps) {
+    const box = el('section', step.flags.length ? 'step flagged' : 'step');
+    const time = new Date(step.time).toLocaleTimeString();
+    box.append(el('div', 'meta', `${time} · ${step.tool}${step.failed ? ' · failed' : ''}`));
+    box.append(el('code', 'summary', step.summary));
+
+    for (const flag of step.flags) {
+      box.append(el('div', 'flag', `${flag.level.toUpperCase()}: ${flag.title}`));
+    }
+
+    if (step.diff.length) {
+      const details = el('details');
+      const pre = el('pre');
+      for (const [sign, line] of step.diff) {
+        const kind = sign === '+' ? 'add' : sign === '-' ? 'del' : '';
+        pre.append(el('div', kind, `${sign} ${line}`));
+      }
+      details.open = step.flags.length > 0;
+      details.append(el('summary', '', 'Changes'), pre);
+      box.append(details);
+    }
+
+    timeline.append(box);
+  }
+
+  const flagged = steps.filter(s => s.flags.length).length;
+  document.getElementById('count').textContent = `${steps.length} steps, ${flagged} flagged`;
+  document.getElementById('only').onchange = e =>
+    document.body.classList.toggle('only-flags', e.target.checked);
+</script>
+</body>
+</html>

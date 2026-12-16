@@ -1,12 +1,16 @@
+mod auth;
+mod deps;
 mod files;
 mod secrets;
 mod shell;
+mod tests;
 
-use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::Value;
+
+use crate::store;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Severity {
@@ -46,22 +50,35 @@ pub fn check(record: &Value) -> Vec<Flag> {
     let mut flags = shell::check(tool, event);
     flags.extend(secrets::check(tool, event));
     flags.extend(files::check(tool, event, root));
+    flags.extend(deps::check(tool, event));
+    flags.extend(tests::check(tool, event));
+    flags.extend(auth::check(tool, event));
     flags
 }
 
-pub fn print_latest(project: &Path) -> Result<()> {
-    let latest = fs::read_dir(project.join(".blackbox"))
-        .context("nothing recorded here yet, run `agent-blackbox init` first")?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
-        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())
-        .context("no sessions recorded yet")?;
+/// Before and after text for every change a tool call made to a file.
+pub fn changes<'a>(tool: &str, event: &'a Value) -> Vec<(&'a str, &'a str)> {
+    let input = &event["tool_input"];
+    let pair = |edit: &'a Value| {
+        (
+            edit["old_string"].as_str().unwrap_or(""),
+            edit["new_string"].as_str().unwrap_or(""),
+        )
+    };
 
-    let flags: Vec<Flag> = fs::read_to_string(latest.path())?
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .flat_map(|record| check(&record))
-        .collect();
+    match tool {
+        "Write" => vec![(
+            event["tool_response"]["originalFile"].as_str().unwrap_or(""),
+            input["content"].as_str().unwrap_or(""),
+        )],
+        "Edit" => vec![pair(input)],
+        "MultiEdit" => input["edits"].as_array().into_iter().flatten().map(pair).collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn print_latest(project: &Path) -> Result<()> {
+    let flags: Vec<Flag> = store::latest(project)?.iter().flat_map(check).collect();
 
     for flag in &flags {
         let level = format!("{:?}", flag.severity).to_uppercase();

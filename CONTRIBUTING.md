@@ -5,7 +5,6 @@ Run `cargo test` before opening a pull request.
 Rules live in `src/rules/`. A new one needs a test for what it catches and one for what it should ignore.
 
 Good places to start:
-
 - Go and PHP skipped tests
 - Package installs through `uv` and `poetry`
 - Open database rules (Firebase, Supabase)

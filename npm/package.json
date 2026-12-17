@@ -1,5 +1,5 @@
 {
-  "name": "agent-blackbox",
+  "name": "@random1211/agent-blackbox",
   "version": "0.3.0",
   "description": "See everything your AI agent did, and what it broke.",
   "bin": { "agent-blackbox": "bin.js" },

@@ -6,29 +6,53 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use similar::{ChangeTag, TextDiff};
 
-use crate::{rules, store};
+use crate::shadow::Shadow;
+use crate::{history, rules, score, store};
 
 const TEMPLATE: &str = include_str!("../assets/report.html");
 const MAX_DIFF_LINES: usize = 200;
 
 pub fn run(project: &Path) -> Result<()> {
-    let records = store::latest(project)?;
     let path = project.join(".blackbox/report.html");
+    write(&store::latest(project)?, &path, Shadow::open(project).as_ref())
+}
 
-    fs::write(&path, render(&records))?;
+pub fn write(records: &[Value], path: &Path, shadow: Option<&Shadow>) -> Result<()> {
+    fs::write(path, render(records, shadow))?;
     println!("Report saved to {}", path.display());
-    open(&path);
+    open(path);
 
     Ok(())
 }
 
-fn render(records: &[Value]) -> String {
-    let steps: Vec<Value> = records.iter().filter_map(step).collect();
+fn render(records: &[Value], shadow: Option<&Shadow>) -> String {
+    let steps: Vec<Value> = history::steps(records)
+        .enumerate()
+        .filter_map(|(i, record)| {
+            let mut step = step(record)?;
+            step["number"] = json!(i + 1);
+            step["files"] = json!(files(record, shadow));
+            Some(step)
+        })
+        .collect();
 
     // keeps a `</script>` inside a logged file from ending our script tag
-    let data = json!(steps).to_string().replace('<', "\\u003c");
+    let flags: Vec<_> = records.iter().flat_map(rules::check).collect();
+    let score = score::score(&flags);
+    let report = json!({ "steps": steps, "score": score, "grade": score::grade(score) });
+
+    let data = report.to_string().replace('<', "\\u003c");
 
     TEMPLATE.replace("__DATA__", &data)
+}
+
+fn files(record: &Value, shadow: Option<&Shadow>) -> Vec<(char, String)> {
+    match (shadow, record["before"].as_str(), record["after"].as_str()) {
+        (Some(shadow), Some(before), Some(after)) => {
+            shadow.changed(before, after).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
 }
 
 fn step(record: &Value) -> Option<Value> {
@@ -109,7 +133,7 @@ mod tests {
             "tool_input": { "command": "echo '</script><b>'" }
         } });
 
-        let page = render(&[record]);
+        let page = render(&[record], None);
         assert!(!page.contains("</script><b>"));
         assert!(page.contains("\\u003c/script>"));
     }

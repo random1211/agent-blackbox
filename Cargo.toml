@@ -1,6 +1,6 @@
 [package]
 name = "agent-blackbox"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.80"
 description = "See everything your AI agent did, and what it broke."
@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }

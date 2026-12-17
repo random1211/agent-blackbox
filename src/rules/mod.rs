@@ -1,6 +1,7 @@
 mod auth;
 mod deps;
 mod files;
+mod ignore;
 mod secrets;
 mod shell;
 mod tests;
@@ -10,7 +11,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::Value;
 
-use crate::store;
+use crate::{score, store};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Severity {
@@ -53,6 +54,9 @@ pub fn check(record: &Value) -> Vec<Flag> {
     flags.extend(deps::check(tool, event));
     flags.extend(tests::check(tool, event));
     flags.extend(auth::check(tool, event));
+    ignore::apply(root, &mut flags);
+    // added after the ignore list, so it can't hide its own tampering
+    flags.extend(ignore::tampering(tool, event));
     flags
 }
 
@@ -84,7 +88,8 @@ pub fn print_latest(project: &Path) -> Result<()> {
         let level = format!("{:?}", flag.severity).to_uppercase();
         println!("{level:<9} {}: {}", flag.title, flag.detail);
     }
-    println!("{} flagged", flags.len());
+    let score = score::score(&flags);
+    println!("{} flagged, grade {} ({score}/100)", flags.len(), score::grade(score));
 
     Ok(())
 }

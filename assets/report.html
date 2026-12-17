@@ -8,12 +8,16 @@
   :root { color-scheme: light dark; --line: #8884; --red: #d33; --green: #2a8a4a; }
   body { max-width: 860px; margin: 0 auto; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
   h1 { font-size: 22px; margin: 0; }
+  .card { display: flex; align-items: center; gap: 16px; margin-top: 16px; }
+  .card strong { font-size: 56px; line-height: 1; }
+  .card button { margin-left: auto; }
   label { display: block; margin: 12px 0 20px; }
   .step { border-left: 3px solid var(--line); padding: 8px 0 8px 14px; }
   .step.flagged { border-color: var(--red); }
   .meta { opacity: .65; font-size: 13px; }
   code, pre { font: 13px/1.5 ui-monospace, monospace; }
   .summary { white-space: pre-wrap; word-break: break-all; }
+  .file { font: 13px/1.8 ui-monospace, monospace; }
   .flag { color: var(--red); font-weight: 600; }
   pre { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
   .add { color: var(--green); }
@@ -23,13 +27,17 @@
 </head>
 <body>
 <h1>agent-blackbox</h1>
-<div id="count" class="meta"></div>
+<div class="card">
+  <strong id="grade"></strong>
+  <div><div id="score"></div><div id="count" class="meta"></div></div>
+  <button id="save">Save card</button>
+</div>
 <label><input type="checkbox" id="only"> Show flagged steps only</label>
 <main id="timeline"></main>
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
-  const steps = JSON.parse(document.getElementById('data').textContent);
+  const { steps, score, grade } = JSON.parse(document.getElementById('data').textContent);
   const timeline = document.getElementById('timeline');
 
   // textContent everywhere, logged text is never treated as HTML
@@ -43,11 +51,28 @@
   for (const step of steps) {
     const box = el('section', step.flags.length ? 'step flagged' : 'step');
     const time = new Date(step.time).toLocaleTimeString();
-    box.append(el('div', 'meta', `${time} · ${step.tool}${step.failed ? ' · failed' : ''}`));
+    box.append(el('div', 'meta', `#${step.number} · ${time} · ${step.tool}${step.failed ? ' · failed' : ''}`));
     box.append(el('code', 'summary', step.summary));
 
     for (const flag of step.flags) {
       box.append(el('div', 'flag', `${flag.level.toUpperCase()}: ${flag.title}`));
+    }
+
+    for (const [status, path] of step.files) {
+      const row = el('div', 'file', `${status} ${path} `);
+      const copy = el('button', '', 'Copy undo');
+      copy.onclick = async () => {
+        const quoted = `"${path.replace(/["\\$`]/g, '\\$&')}"`;
+        const command = `agent-blackbox undo ${step.number} --file ${quoted}`;
+        try {
+          await navigator.clipboard.writeText(command);
+          copy.textContent = 'Copied';
+        } catch {
+          copy.textContent = command;
+        }
+      };
+      row.append(copy);
+      box.append(row);
     }
 
     if (step.diff.length) {
@@ -67,6 +92,31 @@
 
   const flagged = steps.filter(s => s.flags.length).length;
   document.getElementById('count').textContent = `${steps.length} steps, ${flagged} flagged`;
+  document.getElementById('grade').textContent = grade;
+  document.getElementById('score').textContent = `${score}/100`;
+
+  // no paths or commands on the card, so it's safe to post
+  document.getElementById('save').onclick = () => {
+    const canvas = el('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0, 0, 1200, 630);
+    ctx.fillStyle = '#fff';
+    ctx.font = '40px system-ui, sans-serif';
+    ctx.fillText('agent-blackbox', 70, 100);
+    ctx.fillText(`${score}/100, ${flagged} of ${steps.length} steps flagged`, 70, 550);
+    ctx.fillStyle = score >= 80 ? '#3fbf6f' : '#ff5a5a';
+    ctx.font = 'bold 300px system-ui, sans-serif';
+    ctx.fillText(grade, 70, 420);
+
+    const link = el('a');
+    link.download = 'agent-blackbox-score.png';
+    link.href = canvas.toDataURL();
+    link.click();
+  };
+
   document.getElementById('only').onchange = e =>
     document.body.classList.toggle('only-flags', e.target.checked);
 </script>

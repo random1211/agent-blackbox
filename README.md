@@ -7,7 +7,7 @@ It records your coding agent's actions, flags the risky ones, grades the session
 ## Try it
 
 ```
-npx agent-blackbox demo
+npx @random1211/agent-blackbox demo
 ```
 
 This opens a sample report. Nothing in your project is touched.
@@ -18,7 +18,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, and **git for the rewind fea
 
 ```
 cd your-project
-npx agent-blackbox init
+npx @random1211/agent-blackbox init
 ```
 
 Then use your agent as usual. With Rust, you can also run `cargo install --git https://github.com/random1211/agent-blackbox`.
@@ -35,7 +35,7 @@ Then use your agent as usual. With Rust, you can also run `cargo install --git h
 | `undo 7 --file src/auth.ts` | Puts one file back to how it was before step 7 |
 | `rewind 7` | Puts the whole project back to how it was before step 7 |
 
-Run each one as `npx agent-blackbox <command>`.
+Run each one as `npx @random1211/agent-blackbox <command>`.
 
 ## Works with
 

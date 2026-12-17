@@ -1,6 +1,7 @@
 # agent-blackbox
 
-![agent-blackbox demo](assets/demo.svg)
+![agent-blackbox demo](assets/demo.svg?raw=true)
+
 
 
 See everything your AI agent did, and what it broke. Then put it back.

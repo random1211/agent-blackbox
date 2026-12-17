@@ -1,5 +1,8 @@
 # agent-blackbox
 
+![agent-blackbox demo](assets/demo.svg)
+
+
 See everything your AI agent did, and what it broke. Then put it back.
 
 It records your coding agent's actions, flags the risky ones, grades the session and lets you rewind.

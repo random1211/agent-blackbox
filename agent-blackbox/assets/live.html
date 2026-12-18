@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-blackbox live</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --red: #d33; --green: #2a8a4a; --amber: #b7791f; }
+  body { max-width: 980px; margin: 0 auto; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .meta { opacity: .65; font-size: 13px; }
+  .warn { border: 1px solid var(--amber); border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+  .lanes { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); margin-top: 16px; }
+  .lane { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .lane.idle { opacity: .55; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .grade { font-size: 38px; font-weight: 700; line-height: 1; }
+  .task { margin: 8px 0 2px; font-weight: 600; }
+  code { font: 12px/1.5 ui-monospace, monospace; word-break: break-all; }
+  .critical, .high { color: var(--red); font-weight: 600; }
+  .medium, .low { color: var(--amber); font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>agent-blackbox live</h1>
+<div class="meta">Updates every 2 seconds. Read only.</div>
+<div id="collisions"></div>
+<div id="warn" class="warn" hidden>More than one agent is active. They share your files, so a shell command may be filed under the wrong step.</div>
+<div id="lanes" class="lanes"></div>
+<script>
+  const lanes = document.getElementById('lanes');
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch('/data' + location.search);
+      const data = await res.json();
+      document.getElementById('warn').hidden = !data.overlap;
+      document.getElementById('collisions').replaceChildren(...data.collisions.slice(0, 6).map(collision));
+      lanes.replaceChildren(...data.lanes.map(l => draw(l, data)));
+      if (!data.lanes.length) lanes.append(el('div', 'meta', 'No sessions yet. Run an agent in a project that has been set up with init.'));
+    } catch {
+      lanes.replaceChildren(el('div', 'meta', 'Lost connection. Is `live` still running?'));
+    }
+  }
+
+  function collision(c) {
+    const where = c.folder ? '' : `, in different folders (${c.a.project} and ${c.b.project}), likely to conflict on merge`;
+    const box = el('div', 'warn');
+    box.append(el('strong', '', 'Collision: '), document.createTextNode(
+      `${c.path} was changed by ${c.a.agent} (step ${c.a.step}) and ${c.b.agent} (step ${c.b.step}), ${c.gap}s apart${where}`));
+    return box;
+  }
+
+  function draw(lane, data) {
+    const box = el('section', lane.active ? 'lane' : 'lane idle');
+    const top = el('div', 'top');
+    top.append(el('strong', '', `${lane.agent}${lane.project && data.folders > 1 ? ' · ' + lane.project : ''}${lane.active ? ' · active' : ' · idle'}`), el('span', 'grade', lane.grade));
+    box.append(top);
+    box.append(el('div', 'meta', `${lane.steps} steps, ${lane.flags} flags, ${lane.score}/100 · ${lane.id.slice(0, 8)}`));
+    if (lane.task) box.append(el('div', 'task', lane.task));
+    if (lane.verified) box.append(el('div', 'meta', `Verified: ${lane.verified}`));
+
+    for (const flag of lane.recent) {
+      const row = el('div');
+      row.append(el('span', flag.level, `${flag.level.toUpperCase()} `), document.createTextNode(`${flag.title} `));
+      row.append(el('code', '', `agent-blackbox diff ${flag.step}`));
+      box.append(row);
+    }
+    return box;
+  }
+
+  refresh();
+  setInterval(refresh, 2000);
+</script>
+</body>
+</html>

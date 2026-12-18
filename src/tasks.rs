@@ -94,7 +94,8 @@ mod tests {
     #[test]
     fn long_pause_without_prompts_starts_a_new_part() {
         let step = |t: u64| json!({ "time": t, "event": { "hook_event_name": "PostToolUse" } });
-        let tasks = build(&[step(1), step(2), step(2 + 11 * 60 * 1000)]);
+        let steps = [step(1), step(2), step(2 + 11 * 60 * 1000)];
+        let tasks = build(&steps);
 
         assert_eq!(tasks.len(), 2);
     }

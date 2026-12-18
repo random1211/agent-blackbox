@@ -1,4 +1,6 @@
 mod auth;
+mod code;
+mod custom;
 mod deps;
 mod files;
 mod ignore;
@@ -54,6 +56,8 @@ pub fn check(record: &Value) -> Vec<Flag> {
     flags.extend(deps::check(tool, event));
     flags.extend(tests::check(tool, event));
     flags.extend(auth::check(tool, event));
+    flags.extend(code::check(tool, event));
+    flags.extend(custom::check(root, tool, event));
     ignore::apply(root, &mut flags);
     // added after the ignore list, so it can't hide its own tampering
     flags.extend(ignore::tampering(tool, event));

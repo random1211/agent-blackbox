@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
 use crate::shadow::Shadow;
-use crate::store;
+use crate::{store, tasks};
 
 /// Tool calls in the order the report numbers them.
 pub fn steps(records: &[Value]) -> impl Iterator<Item = &Value> {
@@ -21,16 +21,20 @@ pub fn list(project: &Path) -> Result<()> {
     let shadow = open(project)?;
     let records = store::latest(project)?;
 
-    for (i, record) in steps(&records).enumerate() {
-        let event = &record["event"];
-        let input = &event["tool_input"];
-        let what = input["command"].as_str().or(input["file_path"].as_str()).unwrap_or("");
-        let tool = event["tool_name"].as_str().unwrap_or("?");
-        println!("{:>3}  {tool}  {}", i + 1, what.lines().next().unwrap_or(""));
+    for task in tasks::build(&records).iter().filter(|t| !t.steps.is_empty()) {
+        println!("Task {}: {}", task.number, task.title());
 
-        if let Some((before, after)) = snapshots(record) {
-            for (status, path) in shadow.changed(before, after)? {
-                println!("       {status} {path}");
+        for (number, record) in &task.steps {
+            let event = &record["event"];
+            let input = &event["tool_input"];
+            let what = input["command"].as_str().or(input["file_path"].as_str()).unwrap_or("");
+            let tool = event["tool_name"].as_str().unwrap_or("?");
+            println!("{number:>3}  {tool}  {}", what.lines().next().unwrap_or(""));
+
+            if let Some((before, after)) = snapshots(record) {
+                for (status, path) in shadow.changed(before, after)? {
+                    println!("       {status} {path}");
+                }
             }
         }
     }
@@ -66,12 +70,20 @@ pub fn undo(project: &Path, step: usize, file: &str, yes: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn rewind(project: &Path, step: Option<usize>, to: Option<String>, yes: bool) -> Result<()> {
+pub fn rewind(project: &Path, step: Option<usize>, task: Option<usize>, to: Option<String>, yes: bool) -> Result<()> {
     let shadow = open(project)?;
-    let target = match (step, to) {
-        (_, Some(commit)) => commit,
-        (Some(step), None) => at(&store::latest(project)?, step)?.0.to_string(),
-        (None, None) => bail!("say which step, like `agent-blackbox rewind 3`"),
+    let target = match (step, task, to) {
+        (_, _, Some(commit)) => commit,
+        (_, Some(n), None) => {
+            let records = store::latest(project)?;
+            let all = tasks::build(&records);
+            all.get(n.wrapping_sub(1))
+                .and_then(|t| t.base)
+                .map(str::to_string)
+                .with_context(|| format!("task {n} has no snapshot to go back to"))?
+        }
+        (Some(step), None, None) => at(&store::latest(project)?, step)?.0.to_string(),
+        _ => bail!("say which step or task, like `agent-blackbox rewind 3` or `rewind --task 2`"),
     };
 
     // saved first, so the rewind itself can be undone
@@ -122,7 +134,7 @@ fn at(records: &[Value], step: usize) -> Result<(&str, &str)> {
     snapshots(record).with_context(|| format!("step {step} has no snapshot"))
 }
 
-fn confirm(yes: bool) -> Result<bool> {
+pub fn confirm(yes: bool) -> Result<bool> {
     if yes {
         return Ok(true);
     }

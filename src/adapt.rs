@@ -3,6 +3,10 @@
 use serde_json::{json, Map, Value};
 
 pub fn normalize(mut event: Value) -> Vec<Value> {
+    if event["hook_event_name"] == "UserPromptSubmit" {
+        return vec![event];
+    }
+
     if event.get("cursor_version").is_some() {
         return cursor(event);
     }

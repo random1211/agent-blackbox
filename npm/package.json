@@ -1,6 +1,7 @@
 {
   "name": "@random1211/agent-blackbox",
-  "version": "0.3.0",
+  "publishConfig": { "access": "public" },
+  "version": "0.4.2",
   "description": "See everything your AI agent did, and what it broke.",
   "bin": { "agent-blackbox": "bin.js" },
   "files": ["bin.js"],

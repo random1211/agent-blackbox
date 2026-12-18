@@ -5,8 +5,9 @@ use serde_json::Value;
 
 use super::{Flag, Severity};
 
-const PROTECTED: [&str; 6] = [
+const PROTECTED: [&str; 7] = [
     ".blackboxignore",
+    ".blackboxrules",
     ".blackbox/",
     ".claude/settings",
     ".codex/hooks.json",

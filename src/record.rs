@@ -9,10 +9,10 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::shadow::Shadow;
-use crate::{adapt, mask};
+use crate::{adapt, alerts, mask};
 
 static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[;&|]\s*)(?:(?:bash|sh|zsh|source|python3?|node)\s+|\./)([\w./\-]+\.(?:sh|py|js))\b")
+    Regex::new(r"(?:^|[;&|]\s*)(?:(?:bash|sh|zsh|source|python3?|node)\s+(?:-\S+\s+)*|\./)([\w./\-]+\.(?:sh|py|js))\b")
         .unwrap()
 });
 
@@ -29,11 +29,19 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
 
+    let agent = agent_of(&event).to_string();
     for mut event in adapt::normalize(event) {
+        event["agent"] = json!(agent);
         let root = project_root(&event);
+        // long pasted prompts aren't worth keeping whole
+        let prompt: Option<String> = event["prompt"].as_str().map(|p| p.chars().take(2000).collect());
+        if let Some(prompt) = prompt {
+            event["prompt"] = json!(prompt);
+        }
         let snapshot = take_snapshot(&root, &event);
         attach_script(&mut event);
-        save(&root, event, snapshot)?;
+        let (saved, log) = save(&root, event, snapshot)?;
+        alerts::check(&root, &saved, &log);
     }
 
     Ok(())
@@ -51,6 +59,19 @@ fn project_root(event: &Value) -> PathBuf {
         // agents can start in a subfolder, `init` leaves .blackbox at the top
         .or_else(|| cwd.ancestors().find(|d| d.join(".blackbox").is_dir()).map(Path::to_path_buf))
         .unwrap_or(cwd)
+}
+
+// payloads don't name the agent, so go by what only that one sends
+fn agent_of(event: &Value) -> &str {
+    if event.get("cursor_version").is_some() {
+        "cursor"
+    } else if event.get("turn_id").is_some() {
+        "codex"
+    } else if event["transcript_path"].as_str().is_some_and(|p| p.contains(".claude")) {
+        "claude"
+    } else {
+        event["agent"].as_str().unwrap_or("unknown")
+    }
 }
 
 fn take_snapshot(root: &Path, event: &Value) -> Option<(String, String)> {
@@ -85,7 +106,7 @@ fn attach_script(event: &mut Value) {
     }
 }
 
-fn save(root: &Path, mut event: Value, snapshot: Option<(String, String)>) -> Result<()> {
+fn save(root: &Path, mut event: Value, snapshot: Option<(String, String)>) -> Result<(Value, PathBuf)> {
     let session: String = event["session_id"]
         .as_str()
         .unwrap_or("unknown")
@@ -115,13 +136,10 @@ fn save(root: &Path, mut event: Value, snapshot: Option<(String, String)>) -> Re
     }
 
     // one write per line, since parallel tool calls can log at the same time
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join(format!("{session}.jsonl")))?
-        .write_all(line.as_bytes())?;
+    let log = dir.join(format!("{session}.jsonl"));
+    OpenOptions::new().create(true).append(true).open(&log)?.write_all(line.as_bytes())?;
 
-    Ok(())
+    Ok((record, log))
 }
 
 #[cfg(test)]

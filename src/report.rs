@@ -7,40 +7,58 @@ use serde_json::{json, Value};
 use similar::{ChangeTag, TextDiff};
 
 use crate::shadow::Shadow;
-use crate::{history, rules, score, store};
+use crate::{history, receipt, rules, score, store, tasks, team};
 
 const TEMPLATE: &str = include_str!("../assets/report.html");
 const MAX_DIFF_LINES: usize = 200;
 
-pub fn run(project: &Path) -> Result<()> {
+pub fn run(project: &Path, session: Option<&str>) -> Result<()> {
     let path = project.join(".blackbox/report.html");
-    write(&store::latest(project)?, &path, Shadow::open(project).as_ref())
+    let records = match session {
+        Some(id) => store::session(project, id)?,
+        None => store::latest(project)?,
+    };
+    let touches = team::all_touches(&[project.to_path_buf()]);
+    let collisions = team::collision_json(&team::collisions(&touches));
+    write(&records, &path, Shadow::open(project).as_ref(), &collisions)
 }
 
-pub fn write(records: &[Value], path: &Path, shadow: Option<&Shadow>) -> Result<()> {
-    fs::write(path, render(records, shadow))?;
+pub fn write(records: &[Value], path: &Path, shadow: Option<&Shadow>, collisions: &[Value]) -> Result<()> {
+    fs::write(path, render(records, shadow, collisions))?;
     println!("Report saved to {}", path.display());
-    open(path);
+    open(&path.display().to_string());
 
     Ok(())
 }
 
-fn render(records: &[Value], shadow: Option<&Shadow>) -> String {
+fn render(records: &[Value], shadow: Option<&Shadow>, collisions: &[Value]) -> String {
+    let all = tasks::build(records);
+    let task_of: std::collections::HashMap<usize, usize> = all
+        .iter()
+        .flat_map(|t| t.steps.iter().map(move |(n, _)| (*n, t.number)))
+        .collect();
+    let receipts: Vec<Value> = all
+        .iter()
+        .filter(|t| !t.steps.is_empty())
+        .map(|t| receipt::json(&receipt::build(t, shadow), t.number))
+        .collect();
+
     let steps: Vec<Value> = history::steps(records)
         .enumerate()
         .filter_map(|(i, record)| {
             let mut step = step(record)?;
             step["number"] = json!(i + 1);
             step["files"] = json!(files(record, shadow));
+            step["task"] = json!(task_of.get(&(i + 1)));
             Some(step)
         })
         .collect();
 
-    // keeps a `</script>` inside a logged file from ending our script tag
     let flags: Vec<_> = records.iter().flat_map(rules::check).collect();
     let score = score::score(&flags);
-    let report = json!({ "steps": steps, "score": score, "grade": score::grade(score) });
+    let report = json!({ "steps": steps, "tasks": receipts, "collisions": collisions, "score": score, "grade": score::grade(score) });
 
+    // keeps a `</script>` inside a logged file from ending our script tag
     let data = report.to_string().replace('<', "\\u003c");
 
     TEMPLATE.replace("__DATA__", &data)
@@ -83,6 +101,7 @@ fn step(record: &Value) -> Option<Value> {
     Some(json!({
         "time": record["time"],
         "tool": tool,
+        "agent": event["agent"],
         "summary": summary,
         "failed": name == "PostToolUseFailure",
         "flags": flags,
@@ -108,7 +127,7 @@ fn diff(tool: &str, event: &Value) -> Vec<(char, String)> {
     lines
 }
 
-fn open(path: &Path) {
+pub fn open(target: &str) {
     let mut command = if cfg!(target_os = "macos") {
         Command::new("open")
     } else if cfg!(windows) {
@@ -118,7 +137,7 @@ fn open(path: &Path) {
     };
 
     // the path is already printed, so failing to open it is fine
-    let _ = command.arg(path).spawn();
+    let _ = command.arg(target).spawn();
 }
 
 #[cfg(test)]
@@ -133,7 +152,7 @@ mod tests {
             "tool_input": { "command": "echo '</script><b>'" }
         } });
 
-        let page = render(&[record], None);
+        let page = render(&[record], None, &[]);
         assert!(!page.contains("</script><b>"));
         assert!(page.contains("\\u003c/script>"));
     }

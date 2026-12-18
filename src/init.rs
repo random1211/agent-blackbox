@@ -31,6 +31,7 @@ export const AgentBlackbox = async ({ directory }) => ({
     spawnSync(BIN, ["record"], {
       input: JSON.stringify({
         hook_event_name: "PostToolUse",
+        agent: "opencode",
         session_id: input.sessionID,
         cwd: directory,
         tool_name: input.tool,
@@ -57,13 +58,13 @@ pub fn run(project: &Path, agent: Agent) -> Result<()> {
     // Copilot CLI reads Claude's settings file, a second config would log twice
     if wants(Agent::Claude) || agent == Agent::Copilot {
         edit_json(&project.join(".claude/settings.local.json"), |settings| {
-            let events = ["SessionStart", "PostToolUse", "PostToolUseFailure"];
+            let events = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure"];
             add_nested(settings, &events, Some("*"), &command)
         })?;
     }
     if wants(Agent::Codex) {
         edit_json(&project.join(".codex/hooks.json"), |settings| {
-            add_nested(settings, &["SessionStart", "PostToolUse"], None, &command)
+            add_nested(settings, &["SessionStart", "UserPromptSubmit", "PostToolUse"], None, &command)
         })?;
     }
     if wants(Agent::Cursor) {

@@ -18,6 +18,9 @@
   code, pre { font: 13px/1.5 ui-monospace, monospace; }
   .summary { white-space: pre-wrap; word-break: break-all; }
   .file { font: 13px/1.8 ui-monospace, monospace; }
+  #search { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 12px; }
+  .receipt { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+  h3 { margin: 20px 0 4px; font-size: 15px; }
   .flag { color: var(--red); font-weight: 600; }
   pre { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
   .add { color: var(--green); }
@@ -33,11 +36,14 @@
   <button id="save">Save card</button>
 </div>
 <label><input type="checkbox" id="only"> Show flagged steps only</label>
+<input id="search" type="search" placeholder="Filter by command, file or flag">
+<section id="collisions"></section>
+<section id="receipts"></section>
 <main id="timeline"></main>
 
 <script type="application/json" id="data">__DATA__</script>
 <script>
-  const { steps, score, grade } = JSON.parse(document.getElementById('data').textContent);
+  const { steps, tasks, collisions, score, grade } = JSON.parse(document.getElementById('data').textContent);
   const timeline = document.getElementById('timeline');
 
   // textContent everywhere, logged text is never treated as HTML
@@ -48,10 +54,47 @@
     return node;
   }
 
+  for (const c of collisions) {
+    const where = c.folder ? '' : `, in different folders (${c.a.project} and ${c.b.project}), likely to conflict on merge`;
+    const box = el('div', 'receipt');
+    box.append(el('strong', '', 'Collision: '), document.createTextNode(
+      `${c.path} was changed by ${c.a.agent} (step ${c.a.step}) and ${c.b.agent} (step ${c.b.step}), ${c.gap}s apart${where}`));
+    document.getElementById('collisions').append(box);
+  }
+
+  const receipts = document.getElementById('receipts');
+  for (const t of tasks) {
+    const box = el('details', 'receipt');
+    box.open = tasks.length === 1;
+    box.append(el('summary', '', `Task ${t.number}: ${t.title}`));
+    const row = (label, value) => {
+      const line = el('div');
+      line.append(el('strong', '', `${label}: `), document.createTextNode(value));
+      box.append(line);
+    };
+    row('Changed', `${t.changed.length} files ${t.stat}`.trim());
+    row('Verified', t.verified);
+    for (const note of [...t.scope, ...t.trouble]) row('Review', note);
+    row('Flags', String(t.flags.length));
+    const copy = el('button', '', 'Copy PR text');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(t.pr); copy.textContent = 'Copied'; }
+      catch { copy.textContent = 'Copy failed'; }
+    };
+    box.append(copy);
+    receipts.append(box);
+  }
+
+  let lastTask = null;
+  const titles = Object.fromEntries(tasks.map(t => [t.number, t.title]));
   for (const step of steps) {
+    if (step.task !== lastTask && titles[step.task]) {
+      timeline.append(el('h3', '', `Task ${step.task}: ${titles[step.task]}`));
+    }
+    lastTask = step.task;
     const box = el('section', step.flags.length ? 'step flagged' : 'step');
     const time = new Date(step.time).toLocaleTimeString();
-    box.append(el('div', 'meta', `#${step.number} · ${time} · ${step.tool}${step.failed ? ' · failed' : ''}`));
+    box.append(el('div', 'meta', `#${step.number} · ${time} · ${step.agent ? step.agent + ' · ' : ''}${step.tool}${step.failed ? ' · failed' : ''}`));
     box.append(el('code', 'summary', step.summary));
 
     for (const flag of step.flags) {
@@ -92,6 +135,13 @@
 
   const flagged = steps.filter(s => s.flags.length).length;
   document.getElementById('count').textContent = `${steps.length} steps, ${flagged} flagged`;
+  document.getElementById('search').oninput = e => {
+    const term = e.target.value.toLowerCase();
+    for (const box of timeline.children) {
+      box.hidden = !box.textContent.toLowerCase().includes(term);
+    }
+  };
+
   document.getElementById('grade').textContent = grade;
   document.getElementById('score').textContent = `${score}/100`;
 

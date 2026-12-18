@@ -87,18 +87,33 @@ impl Shadow {
         Ok(files)
     }
 
+    /// Lines added and removed, like "+14 -3".
+    pub fn stat(&self, from: &str, to: &str) -> String {
+        let out = self.git(&["diff", "--shortstat", from, to]).unwrap_or_default();
+        let count = |word: &str| {
+            out.split(',')
+                .find(|part| part.contains(word))
+                .and_then(|part| part.split_whitespace().next())
+                .unwrap_or("0")
+                .to_string()
+        };
+        format!("+{} -{}", count("insertion"), count("deletion"))
+    }
+
     pub fn diff(&self, from: &str, to: &str) -> Result<String> {
         self.git(&["diff", "--no-renames", from, to])
     }
 
     pub fn has(&self, commit: &str, path: &str) -> bool {
-        self.git(&["cat-file", "-e", &format!("{commit}:{path}")]).is_ok()
+        let spec = format!("{commit}:{path}");
+        self.git(&["cat-file", "-e", spec.as_str()]).is_ok()
     }
 
     /// Puts one file back the way it was, deleting it if it didn't exist yet.
     pub fn restore(&self, commit: &str, path: &str) -> Result<()> {
         if self.has(commit, path) {
-            self.git(&["checkout", commit, "--", &format!(":(literal){path}")])?;
+            let spec = format!(":(literal){path}");
+            self.git(&["checkout", commit, "--", spec.as_str()])?;
         } else {
             let full = self.project.join(path);
             if full.exists() {
@@ -132,6 +147,9 @@ impl Shadow {
                 "-c", "core.autocrlf=false",
                 "-c", "core.safecrlf=false",
                 "-c", "core.quotepath=false",
+                // noticeably quicker `add` on big projects
+                "-c", "core.untrackedCache=true",
+                "-c", "feature.manyFiles=true",
             ])
             .args(args)
             .current_dir(&self.project)

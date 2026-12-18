@@ -5,7 +5,7 @@ use crate::{mask, report};
 
 pub fn run() -> Result<()> {
     let path = std::env::temp_dir().join("agent-blackbox-demo.html");
-    report::write(&session(), &path, None)
+    report::write(&session(), &path, None, &[])
 }
 
 fn session() -> Vec<Value> {

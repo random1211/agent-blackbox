@@ -97,6 +97,7 @@ mod tests {
         let steps = [step(1), step(2), step(2 + 11 * 60 * 1000)];
         let tasks = build(&steps);
 
+
         assert_eq!(tasks.len(), 2);
     }
 }
